@@ -1,8 +1,12 @@
 import numpy as np
 import matplotlib.pyplot as plt
+from scipy.sparse import lil_matrix, diags
+from scipy.sparse.linalg import spsolve
 
 
 def solve_stokes_sections(Lx, Ly_sections, mu, Pin, Pout, Nx, Dmax, N):
+    # Cartesian planar channel: Ly_sections is full height, not pipe diameter.
+    # Pin/Pout are prescribed at the first/last pressure cell centers.
     """
     Résolution de Stokes 2D (schéma MAC) dans un domaine composé de Nx sections
     de largeur hx = Lx/Nx. Chaque section i a sa propre hauteur D[i] = Ly_sections[i].
@@ -120,7 +124,7 @@ def solve_stokes_sections(Lx, Ly_sections, mu, Pin, Pout, Nx, Dmax, N):
                 in_u[i, j] = True
 
     # Matrices
-    A = np.zeros((ntot, ntot), dtype=float)
+    A = lil_matrix((ntot, ntot), dtype=float)
     B = np.zeros((ntot, 1), dtype=float)
 
     # 1) Continuité (div u = 0) sur les cellules actives
@@ -268,7 +272,10 @@ def solve_stokes_sections(Lx, Ly_sections, mu, Pin, Pout, Nx, Dmax, N):
                 B[m, 0] = Pout
 
     # Résolution
-    X = np.linalg.solve(A, B)
+    # Balance continuity, momentum and boundary rows without changing equations.
+    A = A.tocsr()
+    row_scale = 1.0 / abs(A).max(axis=1).toarray().ravel()
+    X = spsolve((diags(row_scale) @ A).tocsc(), row_scale * B[:, 0])
 
     # Rangement
     p = X[0:M].reshape((int(Nx), N))

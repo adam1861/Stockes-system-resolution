@@ -1,5 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
+from scipy.sparse import lil_matrix, diags
+from scipy.sparse.linalg import spsolve
 
 
 def loi_lambert(Pt, Dmax, alpha0=0.2, P1=500.0, P2=500.0, n1=2.0, n2=2.0):
@@ -94,6 +96,8 @@ def plot_initial_final_grid(Lx, Dmax, Nx, N, j_start_init, j_end_init,
 
 
 def solve_stokes_sections(Lx, Ly_sections, mu, Pin, Pout, Nx, Dmax, N):
+    # Cartesian planar channel: Ly_sections is full height, not pipe diameter.
+    # Pin/Pout are prescribed at the first/last pressure cell centers.
     """
     Résolution de Stokes 2D (schéma MAC) dans un domaine composé de Nx sections.
     Tube centré symétrique autour de y=0.
@@ -185,7 +189,7 @@ def solve_stokes_sections(Lx, Ly_sections, mu, Pin, Pout, Nx, Dmax, N):
                 in_u[i, j] = True
 
     # Matrices
-    A = np.zeros((ntot, ntot), dtype=float)
+    A = lil_matrix((ntot, ntot), dtype=float)
     B = np.zeros((ntot, 1), dtype=float)
 
     # 1) Continuité
@@ -330,7 +334,10 @@ def solve_stokes_sections(Lx, Ly_sections, mu, Pin, Pout, Nx, Dmax, N):
                 B[m, 0] = Pout
 
     # Résolution
-    X = np.linalg.solve(A, B)
+    # Balance continuity, momentum and boundary rows without changing equations.
+    A = A.tocsr()
+    row_scale = 1.0 / abs(A).max(axis=1).toarray().ravel()
+    X = spsolve((diags(row_scale) @ A).tocsc(), row_scale * B[:, 0])
 
     # Rangement
     p = X[0:M].reshape((int(Nx), N))
@@ -410,7 +417,14 @@ def solve_stokes_souple_sections(Lx, Nx, mu, Pin, Pout, D_init, Dmax, N,
     else:
         print(f"Nombre maximal d'itérations ({maxiter}) atteint")
     
+    # Ensure fields and reported geometry agree, including maxiter exhaustion.
+    p, u, v, _, _, _, j_start, j_end, y_bottom, y_top = solve_stokes_sections(
+        Lx, D_current, mu, Pin, Pout, Nx, Dmax, N
+    )
+
     return {
+        'converged': bool(convergence_history and convergence_history[-1] < tol),
+        'iterations': len(convergence_history),
         'p': p,
         'u': u,
         'v': v,
@@ -636,8 +650,8 @@ def plot_resistance(
 ):
     """
     Trace la résistance de Poiseuille sans utiliser Q :
-      - r(x) = 128*eta / (pi * D(x)^4)        [Pa·s·m^-4]  (résistance par unité de longueur)
-      - R(x) = ∫ r(x) dx  ≈ cumsum(r_i * hx)  [Pa·s·m^-3]  (résistance cumulée)
+      - r(x) = 12*eta / H(x)^3        [Pa·s·m^-3]  (résistance par unité de longueur)
+      - R(x) = ∫ r(x) dx  ≈ cumsum(r_i * hx)  [Pa·s·m^-2]  (résistance cumulée)
 
     D(x) est estimé du maillage: D_i = (j_end[i] - j_start[i]) * hy.
     """
@@ -659,14 +673,13 @@ def plot_resistance(
     D_final = np.where(D_final > eps, D_final, np.nan)
 
     # --- Résistance par unité de longueur (densité) ---
-    r_init  = 128.0 * eta / (np.pi * D_init**4)    # Pa·s·m^-4
-    r_final = 128.0 * eta / (np.pi * D_final**4)   # Pa·s·m^-4
+    r_init  = 12.0 * eta / D_init**3    # Pa·s·m^-3
+    r_final = 12.0 * eta / D_final**3   # Pa·s·m^-3
 
     # --- Résistance cumulée R(x) ---
-    R_init  = np.cumsum(r_init)  * hx              # Pa·s·m^-3
-    R_final = np.cumsum(r_final) * hx              # Pa·s·m^-3
+    R_init  = np.cumsum(r_init)  * hx              # Pa·s·m^-2
+    R_final = np.cumsum(r_final) * hx              # Pa·s·m^-2
 
-             # Pa·s·m^-3 (linéaire en x)
 
     # ================== FIGURE 1 : r(x) ==================
     fig1, ax1 = plt.subplots(figsize=(10, 4.6))
@@ -674,7 +687,7 @@ def plot_resistance(
     ax1.plot(x_centers, r_final, 'r-', lw=2, label='r(x) finale')
 
     ax1.set_xlabel("x (m)")
-    ax1.set_ylabel(r"Résistance par longueur $r(x)$ (Pa·s·m$^{-4}$)")
+    ax1.set_ylabel(r"Résistance par longueur $r(x)$ (Pa·s·m$^{-3}$)")
     ax1.set_title("Densité de résistance de Poiseuille")
     ax1.grid(True, alpha=0.3)
     ax1.legend()
@@ -687,7 +700,7 @@ def plot_resistance(
     ax2.plot(x_centers, R_final, 'r-', lw=2, label='R cumulée finale')
 
     ax2.set_xlabel("x (m)")
-    ax2.set_ylabel(r"Résistance cumulée $R(x)$ (Pa·s·m$^{-3}$)")
+    ax2.set_ylabel(r"Résistance cumulée $R(x)$ (Pa·s·m$^{-2}$)")
     ax2.set_title("Résistance de Poiseuille cumulée le long du tube")
     ax2.grid(True, alpha=0.3)
     ax2.legend()
@@ -777,7 +790,7 @@ if __name__ == '__main__':
     Lx=Lx, Nx=Nx, hy=hy,
     j_start_init=res['j_start_init'], j_end_init=res['j_end_init'],
     j_start_final=res['j_start_final'], j_end_final=res['j_end_final'],
-    eta=1.8e-5,  # viscosité air (Pa·s)
+    eta=mu,  # same viscosity as the Stokes solve
 )
     # 5) Affichage de la convergence
 

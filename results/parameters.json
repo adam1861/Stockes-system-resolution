@@ -1,0 +1,33 @@
+{
+  "rigid": {
+    "L_m": 0.12,
+    "H_m": 0.02,
+    "mu_pa_s": 1.0,
+    "pin_pa": 0.5,
+    "pout_pa": 0.0
+  },
+  "compliant": {
+    "Lx": 0.12,
+    "Nx": 48,
+    "mu": 1.0,
+    "Pin": 0.5,
+    "Pout": 0.0,
+    "D_init": 0.02,
+    "Dmax": 0.025,
+    "N": 96,
+    "Pext": 0.6,
+    "alpha0": 0.2,
+    "P1": 0.5,
+    "P2": 0.5,
+    "n1": 2.0,
+    "n2": 2.0,
+    "relax": 0.3,
+    "tol": 1e-08,
+    "maxiter": 100
+  },
+  "compliant_iterations": 44,
+  "python": "3.12.3",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "matplotlib": "3.11.2"
+}
